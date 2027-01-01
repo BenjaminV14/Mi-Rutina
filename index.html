@@ -224,7 +224,7 @@ input,select,textarea{font-size:16px!important}
       <div class="date" id="date"></div>
       <h1>Rutina diaria</h1>
     </div>
-    <div style="text-align:right"><div class="sync" id="sync">Guardado en este teléfono</div><div class="sync" id="ver">versión 4</div></div>
+    <div style="text-align:right"><div class="sync" id="sync">Guardado en este teléfono</div><div class="sync" id="ver">versión 5</div></div>
   </header>
   <div class="savewarn" id="saveWarn" hidden role="alert"><b id="saveWarnT"></b><span id="saveWarnD"></span></div>
 
@@ -249,7 +249,7 @@ input,select,textarea{font-size:16px!important}
     </div>
 
     <div class="card">
-      <div class="wkhead"><h2 id="wkTitle">Entrenamiento en casa</h2><span class="muted" id="wkSub"></span></div>
+      <div class="wkhead"><h2 id="wkTitle">Entrenamiento en casa</h2><div style="display:flex;align-items:center;gap:10px"><span class="muted" id="wkSub"></span><button class="ghost small" id="wkReset" type="button">Reiniciar</button></div></div>
       <div class="wk" id="wk"></div>
     </div>
 
@@ -495,9 +495,10 @@ function planDay(k){
 /* ---------- Extras y entrenamiento ---------- */
 const extrasFor=k=>(state.settings.extras||{})[String(dow(parseKey(k)))]||[];
 const W=()=>state.settings.workout||DEFAULT_WORKOUT;
-function wkDayNum(k){ // día de progresión = días completos antes de esta fecha + 1 + ajuste
-  let n=0; Object.keys(state.days).forEach(d=>{if(d<k&&state.days[d].wkDone)n++});
-  return Math.max(1,n+1+(W().offset||0));
+function wkDayNum(k){ // día de progresión = días completos antes de esta fecha (desde el último reinicio) + 1 + ajuste
+  const from=W().resetFrom; const since=from&&k>=from?from:"";
+  let n=0; Object.keys(state.days).forEach(d=>{if(d<k&&d>=since&&state.days[d].wkDone)n++});
+  return Math.max(1,n+1+(since?(W().resetOffset||0):(W().offset||0)));
 }
 function targets(ex,dayNum){
   const sets=W().sets||3, steps=dayNum-1, q=Math.floor(steps/sets), r=steps%sets;
@@ -853,7 +854,8 @@ function renderWkEdit(){
 $("#wkAdd").onclick=()=>{state.settings.workout={...W(),exercises:[...(W().exercises||[]),{id:uid(),n:"Sentadillas",unit:"rep",base:20,inc:1}]};saveSettings();renderAll()};
 $("#wkSets").addEventListener("input",()=>{const v=Math.min(10,Math.max(1,parseInt($("#wkSets").value)||3));state.settings.workout={...W(),sets:v};wkChanged()});
 $("#wkDay").addEventListener("input",()=>{const want=Math.max(1,parseInt($("#wkDay").value)||1);
-  const base=wkDayNum(todayKey())-(W().offset||0); state.settings.workout={...W(),offset:want-base}; wkChanged()});
+  const w=W(), k=todayKey(), key=w.resetFrom&&k>=w.resetFrom?"resetOffset":"offset";
+  const base=wkDayNum(k)-(w[key]||0); state.settings.workout={...w,[key]:want-base}; wkChanged()});
 
 function renderExtrasEdit(){
   const dt=$("#exDays"); dt.innerHTML="";
@@ -986,6 +988,16 @@ $("#bkImport").addEventListener("change",async e=>{
     $("#bkMsg").append(t,ok);
   }catch(err){$("#bkMsg").textContent="Ese archivo no es un respaldo de Mi Rutina."}
 });
+
+/* ---------- Reiniciar entrenamiento ---------- */
+$("#wkReset").onclick=()=>{
+  const first=(W().exercises||[]).map(ex=>`${ex.n} ${targets(ex,1).join("‑")}${ex.unit==="seg"?" s":""}`).join(", ");
+  sheet("¿Reiniciar el entrenamiento?",`Vuelves a empezar desde el día 1${first?": "+first:""}. Las series marcadas hoy se desmarcan. Los días anteriores quedan guardados.`,
+    [["Sí, reiniciar","danger",()=>{
+      const k=todayKey();state.settings.workout={...W(),resetFrom:k,resetOffset:0};
+      const day=dayOf(k);day.wk={};day.wkDone=false;
+      saveSettings();lsSave();renderAll();store&&store.saveDay(k,day);}],["Cancelar","",null]]);
+};
 
 /* ---------- Quitar actividades ---------- */
 function sheet(title,text,buttons){
